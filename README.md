@@ -127,6 +127,9 @@ This rewrites `results/results.json`, `results/nmse.png`, and the two tables
 above. Numbers are a property of the machine, not the README — a different GPU
 produces a different table, which is the point.
 
+Rows from other machines live in the [community leaderboard](docs/LEADERBOARD.md).
+If your GPU is not there, that is a one-command contribution.
+
 ---
 
 ## Architecture
@@ -206,9 +209,9 @@ so the only difference between fp32 and fp16 rows is inference precision.
 
 Issues labelled [`good first issue`](https://github.com/abinivesh-m/edge6g/labels/good%20first%20issue)
 are scoped to a single file and a single command to verify. If you have a
-consumer GPU, **add your row to the results table** — that is the most useful
-contribution this project can receive, and it takes one `scripts/measure.py`
-run plus a PR.
+consumer GPU, **add your row to the [leaderboard](docs/LEADERBOARD.md)** — that
+is the most useful contribution this project can receive, and it takes one
+`scripts/measure.py` run plus a PR.
 
 ```bash
 pip install -e ".[dev]"

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="t d">
+  <title id="t">edge6g — 6G PHY benchmarking on the GPU you already own</title>
+  <desc id="d">19x faster with CUDA graphs, 4.1 MB peak in fp16, NMSE latency and VRAM reported in one row.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070B12"/>
+      <stop offset="0.55" stop-color="#0A1019"/>
+      <stop offset="1" stop-color="#0C1524"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0"/>
+      <stop offset="0.35" stop-color="#22D3EE" stop-opacity="0.55"/>
+      <stop offset="0.65" stop-color="#A78BFA" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#A78BFA" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.18" cy="0.1" r="0.7">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo2" cx="0.9" cy="0.95" r="0.6">
+      <stop offset="0" stop-color="#A78BFA" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#A78BFA" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="640" fill="url(#halo)"/>
+  <rect width="1280" height="640" fill="url(#halo2)"/>
+  <rect x="0" y="0" width="1280" height="3" fill="url(#glow)"/>
+
+  <text x="80" y="196" font-family="ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif" font-size="92" font-weight="800" fill="#EDF4FB" letter-spacing="-3">edge6g</text>
+  <text x="84" y="240" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="19" fill="#22D3EE" letter-spacing="0.5">6G physical layer · measured on real hardware</text>
+
+  <text x="84" y="318" font-family="ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif" font-size="40" font-weight="600" fill="#C9D6E4" letter-spacing="-0.6">6G PHY benchmarking on the GPU you already own.</text>
+  <text x="84" y="362" font-family="ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif" font-size="22" fill="#7C8CA0">NMSE, latency, and peak VRAM — in the same row. No datacenter required.</text>
+
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">
+    <rect x="84" y="430" width="300" height="86" rx="14" fill="#0D1622" stroke="#1D2A3A"/>
+    <text x="108" y="465" font-size="13" fill="#FBBF24" letter-spacing="1.6">CUDA GRAPH</text>
+    <text x="108" y="499" font-size="26" font-weight="700" fill="#FDE68A">19× faster</text>
+
+    <rect x="400" y="430" width="300" height="86" rx="14" fill="#0D1622" stroke="#1D2A3A"/>
+    <text x="424" y="465" font-size="13" fill="#A78BFA" letter-spacing="1.6">FP16 PEAK</text>
+    <text x="424" y="499" font-size="26" font-weight="700" fill="#C4B5FD">4.1 MB</text>
+
+    <rect x="716" y="430" width="300" height="86" rx="14" fill="#0D1622" stroke="#1D2A3A"/>
+    <text x="740" y="465" font-size="13" fill="#34D399" letter-spacing="1.6">REPORTED</text>
+    <text x="740" y="499" font-size="26" font-weight="700" fill="#6EE7B7">accuracy + cost</text>
+
+    <rect x="1032" y="430" width="164" height="86" rx="14" fill="#0D1622" stroke="#1D2A3A"/>
+    <text x="1056" y="465" font-size="13" fill="#67E8F9" letter-spacing="1.6">CI</text>
+    <text x="1056" y="499" font-size="26" font-weight="700" fill="#A5F3FC">green</text>
+  </g>
+
+  <text x="84" y="578" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#5A6B80">github.com/abinivesh-m/edge6g</text>
+  <text x="1196" y="578" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#5A6B80">Apache-2.0</text>
+</svg>
