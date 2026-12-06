@@ -73,13 +73,21 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 def cmd_fit(args: argparse.Namespace) -> int:
     scene = phy.Scene(n_fft=args.fft, n_sym=args.sym, n_tx=args.tx, n_rx=args.rx)
-    report = fit.fit_report(
-        scene,
-        device=args.device,
-        dtype=phy.DTYPES[args.dtype],
-        budget_mb=args.budget_mb,
-        cap=args.cap,
-    )
+    if args.recommend and not args.budget_mb:
+        print("error: --recommend needs --budget-mb", file=sys.stderr)
+        return 2
+    try:
+        report = fit.fit_report(
+            scene,
+            device=args.device,
+            dtype=phy.DTYPES[args.dtype],
+            budget_mb=args.budget_mb,
+            cap=args.cap,
+            recommend=args.recommend,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(report, indent=2))
     else:
@@ -91,6 +99,10 @@ def cmd_fit(args: argparse.Namespace) -> int:
             print(f"headroom    {report['headroom_pct']}% of {report['budget_mb']:.0f} MB")
         if report["cap_hit"]:
             print(f"note        stopped at the {args.cap} cap; raise --cap to probe further")
+        if args.recommend:
+            print(f"recommended batch  {report['recommended_batch']}")
+            print(f"fit residual  {report['fit_residual_mb']} MB")
+            print("note        linear fit; residual grows near allocator granularity")
     if args.out:
         path = Path(args.out)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -153,6 +165,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_fit.add_argument("--device", default="cpu")
     p_fit.add_argument("--dtype", default="float32", choices=sorted(phy.DTYPES))
     p_fit.add_argument("--budget-mb", type=float, default=None, help="your VRAM, in MB")
+    p_fit.add_argument(
+        "--recommend",
+        action="store_true",
+        help="recommend the largest batch under --budget-mb from the measured memory slope",
+    )
     p_fit.add_argument("--cap", type=int, default=8192, help="stop probing above this batch")
     p_fit.add_argument("--fft", type=int, default=64)
     p_fit.add_argument("--sym", type=int, default=8)
