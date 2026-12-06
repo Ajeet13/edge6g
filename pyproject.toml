@@ -25,13 +25,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pre-commit>=3.7"]
+# Doctor reports Sionna when present; the CDL adapter (#2) will require it.
+sionna = ["sionna>=0.19"]
+# Reserved for the ONNX export + ONNX Runtime latency column (#1).
+onnx = ["onnx>=1.16", "onnxruntime>=1.18"]
 
 [project.scripts]
 edge6g = "edge6g.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/abinivesh-m/edge6g"
+Documentation = "https://github.com/abinivesh-m/edge6g/blob/main/docs/METHODOLOGY.md"
+Issues = "https://github.com/abinivesh-m/edge6g/issues"
+Changelog = "https://github.com/abinivesh-m/edge6g/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/edge6g"]

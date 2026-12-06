@@ -1,0 +1,8 @@
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary
+
+# Keep notebooks and generated JSON readable in diffs
+*.json text eol=lf

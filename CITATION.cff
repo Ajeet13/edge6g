@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use edge6g in academic work, please cite it as below."
+title: "edge6g: 6G physical-layer simulation and neural-receiver benchmarking on consumer GPUs"
+abstract: >-
+  A benchmarking harness that reports channel-estimation accuracy, latency, and
+  peak device memory in the same row, across CPU and consumer GPU, fp32 and
+  fp16, eager execution and CUDA graphs.
+authors:
+  - family-names: "M"
+    given-names: "Abinivesh"
+    affiliation: "Sri Krishna College of Engineering and Technology"
+version: 0.1.0
+date-released: 2026-12-06
+license: Apache-2.0
+repository-code: "https://github.com/abinivesh-m/edge6g"
+keywords:
+  - 6G
+  - wireless
+  - OFDM
+  - channel estimation
+  - CUDA graphs
+  - edge computing
+  - benchmarking
+  - PyTorch
+type: software

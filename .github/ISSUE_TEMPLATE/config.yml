@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or usage help
+    url: https://github.com/abinivesh-m/edge6g/discussions
+    about: Ask how to run something, or share what you measured.
+  - name: Security report
+    url: https://github.com/abinivesh-m/edge6g/security/policy
+    about: Please report vulnerabilities privately, not as a public issue.

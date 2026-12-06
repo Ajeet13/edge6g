@@ -3,12 +3,36 @@
 **6G physical-layer simulation on the GPU you already own.**
 
 [![ci](https://github.com/abinivesh-m/edge6g/actions/workflows/ci.yml/badge.svg)](https://github.com/abinivesh-m/edge6g/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![python](https://img.shields.io/badge/python-3.10%20%7C%203.11-blue.svg)](pyproject.toml)
+[![pytorch](https://img.shields.io/badge/pytorch-2.11-ee4c2c.svg)](https://pytorch.org)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 Most 6G research code assumes a datacenter accelerator. `edge6g` answers the
-question a student with a laptop actually has: *what fits, how fast is it, and
-what does the accuracy cost?* It measures channel-estimation quality **and** the
-memory and latency required to get it — on CPU, on a consumer GPU, in fp32 and
-fp16, eager and as a CUDA graph.
+question a student with a laptop actually has: **what fits, how fast is it, and
+what does the accuracy cost?**
+
+It measures channel-estimation quality *and* the resources required to get it —
+on CPU, on a consumer GPU, in fp32 and fp16, eager and as a CUDA graph — and
+puts every number in the same row.
+
+![edge6g architecture](docs/architecture.svg)
+
+---
+
+## Quickstart
+
+```bash
+git clone https://github.com/abinivesh-m/edge6g
+cd edge6g
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
+
+pip install torch --index-url https://download.pytorch.org/whl/cu128   # or /cpu
+pip install -e ".[dev]"
+
+edge6g doctor
+```
 
 ```
 $ edge6g doctor
@@ -20,7 +44,29 @@ gpu         NVIDIA GeForce RTX 3050 6GB Laptop GPU  6.0 GB  sm_86  driver 610.91
 preset      batch=16  float16  fft=256  (fits 6 GB)
 ```
 
-## Why
+Three commands, three questions:
+
+```bash
+edge6g doctor                                # what hardware am I actually on?
+edge6g fit --device cuda --budget-mb 6144    # largest batch that fits, and headroom
+edge6g bench --device cpu,cuda --dtype float32,float16 \
+             --snr 0,10,20 --steps 500 --graph
+```
+
+`bench` writes `results/results.json` and `results/nmse.png`, then prints:
+
+```
+device  dtype      snr  ms/step  ms/graph  peak MB      ls    mmse  neural
+--------------------------------------------------------------------------
+cuda    float16     10    4.221     0.219      4.1  0.2080  0.1996  0.1931
+```
+
+Every row is reproducible from `--seed`; rerun the same command and diff the
+JSON.
+
+---
+
+## Why this exists
 
 - **Accuracy numbers are cheap; resource numbers are not.** A paper reports
   NMSE and omits that it needed 40 GB of VRAM. This tool reports NMSE, latency,
@@ -32,37 +78,7 @@ preset      batch=16  float16  fft=256  (fits 6 GB)
   Windows charges ~95 µs per kernel launch; a twenty-op estimator can be
   launch-bound and nobody notices because nobody measures it. `--graph` does.
 
-## Install
-
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
-
-pip install torch --index-url https://download.pytorch.org/whl/cu128   # or /cpu
-pip install -e ".[dev]"
-```
-
-Python 3.10+. Tested locally on 3.11 with torch 2.11; CI covers 3.10 and 3.11.
-
-## Use
-
-```bash
-edge6g doctor                                # what hardware am I actually on?
-edge6g fit --device cuda --budget-mb 6144    # largest batch that fits, and headroom
-edge6g bench --device cpu,cuda --dtype float32,float16 \
-             --snr 0,10,20 --steps 500 --graph
-```
-
-`bench` writes `results/results.json` and `results/nmse.png`, plus a table:
-
-```
-device  dtype      snr  ms/step  ms/graph  peak MB      ls    mmse  neural
---------------------------------------------------------------------------
-cuda    float16     10    4.221     0.219      4.1  0.2080  0.1996  0.1931
-```
-
-Every row is reproducible from `--seed`; rerun the same command and diff the
-JSON.
+---
 
 ## Measured results
 
@@ -96,10 +112,40 @@ Three things fall out of this table, and only the first is the usual story:
    to denoise. A tool that reported only 0 dB would be flattering itself.
 
 Batch capacity at the 8192 probe cap: fp32 peaks at 800 MB, fp16 at 400 MB —
-87% and 93.5% of a 6 GB card left free at this scene size. `fit` reports
-where the real ceiling is on your card for your scene.
+87% and 93.5% of a 6 GB card left free at this scene size. `fit` reports where
+the real ceiling is on your card for your scene.
 
 ![NMSE vs SNR](docs/nmse.png)
+
+### Reproduce it
+
+```bash
+python scripts/measure.py --steps 500 --iters 50
+```
+
+This rewrites `results/results.json`, `results/nmse.png`, and the two tables
+above. Numbers are a property of the machine, not the README — a different GPU
+produces a different table, which is the point.
+
+---
+
+## Architecture
+
+| module | responsibility |
+|---|---|
+| `phy.py` | Scene, AR Rayleigh channel, pilot observation with calibrated AWGN, LS / MMSE / CNN estimators, float64 NMSE |
+| `fit.py` | Exponential-then-bisect probe for the largest batch that fits a VRAM budget |
+| `graph.py` | CUDA-graph capture and replay latency |
+| `bench.py` | Device × dtype × SNR sweep, timing harness, JSON writer, chart |
+| `doctor.py` | Hardware, CUDA, and VRAM report with a fitting preset |
+| `cli.py` | `doctor`, `fit`, `bench` subcommands |
+
+The design constraint is that **one forward function serves every measurement**
+(`bench._forward`). Accuracy, eager latency, graph latency, and peak memory all
+call the same code path, so a row cannot accidentally compare two different
+estimators.
+
+---
 
 ## What is actually modelled
 
@@ -118,32 +164,78 @@ where the real ceiling is on your card for your scene.
 
 Training happens per operating point, in fp32, then the weights are cast to the
 inference dtype — the same split practitioners use (train fp32, deploy fp16),
-and it means the only difference between fp32 and fp16 rows is inference
-precision.
+so the only difference between fp32 and fp16 rows is inference precision.
+
+---
 
 ## Honest limitations
 
 - The channel is synthetic (AR Rayleigh), not 3GPP CDL/TDL and not ray-traced.
   Numbers are internally consistent, not comparable to published Sionna
-  results.
+  results. A Sionna-backed adapter is the top roadmap item for exactly this
+  reason.
 - Timings are wall-clock on a shared laptop. CPU latency on this hybrid
   P-core/E-core CPU fluctuates several-fold with host load; treat CPU latency
   as indicative and GPU latency as the result.
+- `ms_step` measures the **estimator path** (LS interpolation plus the model),
+  not channel generation or training.
 - `fit` stops at an 8192-batch probe cap by default. At 64 subcarriers this
   scene never reaches the cap, so the reported headroom means "not memory
   bound here", not "cannot exceed 8192".
 - fp16 on CPU is skipped rather than emulated — `conv1d` has no CPU fp16
   kernel, and a silent fallback would make the comparison a lie.
-- No ONNX or TensorRT export yet; that is v0.2.
+- No ONNX or TensorRT export yet; that is v0.2 and tracked in
+  [#1](https://github.com/abinivesh-m/edge6g/issues/1).
+
+---
 
 ## Roadmap
 
 - [x] `doctor`, `fit`, `bench` with JSON + chart output
 - [x] CUDA-graph replay timing alongside eager
 - [x] CI on CPU, Docker image, seed-reproducible results
-- [ ] Sionna-backed channel adapter, so the same harness can profile 3GPP CDL
-- [ ] ONNX → TensorRT export, with TensorRT latency in the same table
-- [ ] Budget-aware batch recommendation from a measured memory-per-sample slope
+- [ ] ONNX export + ONNX Runtime latency column — [#1](https://github.com/abinivesh-m/edge6g/issues/1)
+- [ ] Sionna 3GPP CDL channel adapter (`--backend sionna`) — [#2](https://github.com/abinivesh-m/edge6g/issues/2)
+- [ ] NVTX ranges + `torch.profiler` summary (`--profile`) — [#3](https://github.com/abinivesh-m/edge6g/issues/3)
+- [ ] 2×4 and 4×4 antenna configurations — [#4](https://github.com/abinivesh-m/edge6g/issues/4)
+- [ ] Budget-aware batch recommendation from a measured memory-per-sample slope — [#5](https://github.com/abinivesh-m/edge6g/issues/5)
+
+---
+
+## Contributing
+
+Issues labelled [`good first issue`](https://github.com/abinivesh-m/edge6g/labels/good%20first%20issue)
+are scoped to a single file and a single command to verify. If you have a
+consumer GPU, **add your row to the results table** — that is the most useful
+contribution this project can receive, and it takes one `scripts/measure.py`
+run plus a PR.
+
+```bash
+pip install -e ".[dev]"
+ruff check . && pytest -q
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, and
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community expectations.
+New here? Start with [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) to understand
+what every column means before it means something wrong.
+
+---
+
+## Citation
+
+If you use `edge6g` in academic work, cite it via
+[CITATION.cff](CITATION.cff):
+
+```bibtex
+@software{edge6g,
+  author  = {Abinivesh M},
+  title   = {edge6g: 6G physical-layer simulation and neural-receiver benchmarking on consumer GPUs},
+  year    = {2026},
+  url     = {https://github.com/abinivesh-m/edge6g},
+  license = {Apache-2.0}
+}
+```
 
 ## License
 

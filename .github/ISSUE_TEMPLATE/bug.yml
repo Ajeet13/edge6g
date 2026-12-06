@@ -1,0 +1,53 @@
+name: Bug report
+description: Something produced a wrong number, crashed, or contradicts docs/METHODOLOGY.md
+title: "bug: "
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The most useful bug reports for this project include
+        the exact command and the JSON it produced.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The observed behaviour, including the exact command.
+      placeholder: |
+        $ edge6g bench --device cuda --dtype float16 --snr 10
+        ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: If a number looks wrong, say what it should have been and why.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`edge6g doctor` output"
+      render: shell
+      placeholder: |
+        python      3.11.0  (...)
+        torch       2.11.0+cu128  [CUDA]
+        ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: edge6g version
+      placeholder: "0.1.0 (or commit SHA)"
+    validations:
+      required: true
+  - type: textarea
+    id: traceback
+    attributes:
+      label: Traceback or results JSON
+      description: Paste the traceback, or the failing row from results/results.json.
+      render: text
+    validations:
+      required: false

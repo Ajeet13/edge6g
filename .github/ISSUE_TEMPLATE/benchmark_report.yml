@@ -1,0 +1,54 @@
+name: Add your hardware
+description: Contribute a measured row to the results table (the most useful contribution here)
+title: "bench: <GPU name> results"
+labels: ["benchmark", "good first issue"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks — a row measured on your hardware is worth more to this project than
+        almost any code. Run the command below and paste the output. You do not need
+        to open a PR; a maintainer can turn this into one with you credited.
+
+        ```bash
+        git clone https://github.com/abinivesh-m/edge6g && cd edge6g
+        pip install -e ".[dev]"
+        edge6g doctor
+        python scripts/measure.py --steps 500 --iters 50
+        ```
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`edge6g doctor` output"
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: table
+    attributes:
+      label: Results table
+      description: Paste the `<!-- bench -->` markdown table printed by scripts/measure.py.
+      render: markdown
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and VRAM
+      placeholder: "RTX 4090, 24 GB, sm_89"
+    validations:
+      required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+      placeholder: "Ryzen 7 7840HS"
+    validations:
+      required: false
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything surprising — throttling, WSL, laptop power mode, driver quirks.
+    validations:
+      required: false

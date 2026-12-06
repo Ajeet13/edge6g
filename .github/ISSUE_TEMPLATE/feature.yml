@@ -1,0 +1,33 @@
+name: Feature request
+description: A new estimator, channel model, backend, or measurement
+title: "feat: "
+labels: ["enhancement", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project has one hard rule: **never report a number without its cost.**
+        A feature that adds an estimator must also report its latency and peak
+        memory, or it cannot be merged as-is.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What question does this let someone answer?
+      description: Describe the measurement or capability, not the implementation.
+      placeholder: I want to compare ONNX Runtime against eager PyTorch on the same row.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed shape
+      description: CLI flag, expected columns, and what it must not include.
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Papers, docs, or issues that define the expected behaviour.
+    validations:
+      required: false
