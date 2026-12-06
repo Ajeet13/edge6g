@@ -26,10 +26,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pre-commit>=3.7"]
-# Doctor reports Sionna when present; the CDL adapter (#2) will require it.
-sionna = ["sionna>=0.19"]
-# Reserved for the ONNX export + ONNX Runtime latency column (#1).
-onnx = ["onnx>=1.16", "onnxruntime>=1.18"]
+# The 3GPP CDL channel backend (--backend sionna).
+sionna = ["sionna>=2.2"]
+# The ONNX Runtime latency column (--onnx). For the GPU provider install
+# onnxruntime-gpu instead, matching your CUDA major version.
+onnx = ["onnx>=1.16", "onnxruntime>=1.20"]
 
 [project.scripts]
 edge6g = "edge6g.cli:main"

@@ -6,10 +6,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Optional 3GPP CDL channel backend via NVIDIA Sionna
+  (`--backend sionna --cdl A|B|C|D|E`). The adapter returns the same
+  `(B, tx, rx, sym, sc, 2)` contract as the AR model, so every estimator and
+  every measurement column is unchanged by the backend choice.
+- A clear `SionnaUnavailable` error naming the install extra, instead of a silent
+  fallback to the synthetic channel.
+- Optional ONNX export + ONNX Runtime latency column (`--onnx`, float32,
+  dynamic batch; `ms/onnx` + `onnx_provider` in `results.json`).
+- `sionna` and `onnx` optional extras.
+- `phy.fit` / `phy.evaluate` accept a `channel_fn`, so any channel backend can
+  train and evaluate the neural estimator.
+- `results.json` records `sionna` and `onnxruntime` versions.
+- `scripts/measure.py` gains `--onnx`, `--sionna`, `--cdl`, and emits CDL
+  tables plus a `results/cdl.json`.
+- Corrected the launch-overhead claim. Re-measured on an idle RTX 3050, CUDA
+  graphs are ~2.5× (fp32) and ~3× (fp16), not 11×/19×; launch cost is tens of
+  microseconds per kernel on Windows, not ~95 µs. Also documented GPU
+  clock-state sensitivity.
+- `peak MB` is now peak-minus-baseline, so memory a channel backend happens to
+  retain is not counted against the estimator.
+
 ### Planned
 
-- ONNX export and ONNX Runtime latency column ([#1](https://github.com/abinivesh-m/edge6g/issues/1))
-- Sionna 3GPP CDL channel adapter behind `--backend sionna` ([#2](https://github.com/abinivesh-m/edge6g/issues/2))
 - NVTX ranges and `torch.profiler` summary behind `--profile` ([#3](https://github.com/abinivesh-m/edge6g/issues/3))
 - 2×4 and 4×4 antenna configurations ([#4](https://github.com/abinivesh-m/edge6g/issues/4))
 - Budget-aware batch recommendation from a measured memory-per-sample slope ([#5](https://github.com/abinivesh-m/edge6g/issues/5))

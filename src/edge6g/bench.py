@@ -15,6 +15,7 @@ Two things are deliberately kept out of the timed region:
 
 from __future__ import annotations
 
+import functools
 import json
 import platform
 import sys
@@ -23,8 +24,8 @@ from pathlib import Path
 
 import torch
 
+from . import channel_sionna, onnx_export, phy
 from . import graph as cudagraph
-from . import phy
 
 
 def _sync(device: str) -> None:
@@ -55,16 +56,28 @@ def _time(fn, *, device: str, iters: int = 25, repeats: int = 5) -> float:
     return samples[len(samples) // 2]
 
 
-def _peak_mb(device: str) -> float | None:
-    if not device.startswith("cuda"):
-        return None
-    return round(torch.cuda.max_memory_allocated() / 2**20, 1)
+def _source(backend: str, cdl: str):
+    """The channel generator for a backend, with a signature ``phy.channel`` accepts."""
+
+    if backend == "ar":
+        return phy.channel
+    if backend == "sionna":
+        return functools.partial(channel_sionna.channel, cdl=cdl)
+    raise ValueError(f"unknown backend {backend!r}; expected 'ar' or 'sionna'")
 
 
-def _inputs(scene: phy.Scene, snr: float, batch: int, device: str, dtype, seed: int):
+def _inputs(
+    scene: phy.Scene,
+    snr: float,
+    batch: int,
+    device: str,
+    dtype,
+    seed: int,
+    channel_fn=phy.channel,
+):
     gen = torch.Generator(device=device)
     gen.manual_seed(seed)
-    h = phy.channel(scene, batch, generator=gen, device=device, dtype=dtype)
+    h = channel_fn(scene, batch, generator=gen, device=device, dtype=dtype)
     y = phy.observe(scene, h, snr, generator=gen)
     return y
 
@@ -91,7 +104,11 @@ def sweep(
     seed: int = 0,
     iters: int = 25,
     graph: bool = False,
+    backend: str = "ar",
+    cdl: str = "A",
+    onnx: bool = False,
 ) -> list[dict]:
+    source = _source(backend, cdl)
     rows: list[dict] = []
     for device in devices:
         for name in dtypes:
@@ -112,6 +129,7 @@ def sweep(
                         device=device,
                         dtype=dtype,
                         seed=seed,
+                        channel_fn=source,
                     )
                     fit_s = round(time.perf_counter() - start, 2)
 
@@ -123,19 +141,29 @@ def sweep(
                     dtype=dtype,
                     model=model,
                     seed=seed,
+                    channel_fn=source,
                 )
 
-                y = _inputs(scene, snr, batch, device, dtype, seed)
+                y = _inputs(scene, snr, batch, device, dtype, seed, channel_fn=source)
 
                 # Measure the inference peak, not the accuracy metric's peak:
                 # computing NMSE in float64 temporarily allocates more than the
                 # estimator ever does and would flatter fp16.
+                baseline_mb = 0.0
                 if device.startswith("cuda"):
                     torch.cuda.empty_cache()
+                    baseline_mb = torch.cuda.memory_allocated() / 2**20
                     torch.cuda.reset_peak_memory_stats()
                 _forward(scene, y, model)
                 _sync(device)
-                peak = _peak_mb(device)
+                # Peak minus baseline = what this forward adds, so a channel
+                # backend that happens to retain memory is not counted against
+                # the estimator.
+                peak = (
+                    round((torch.cuda.max_memory_allocated() / 2**20) - baseline_mb, 1)
+                    if device.startswith("cuda")
+                    else None
+                )
 
                 ms = _time(
                     lambda y=y, model=model, device=device: _forward(scene, y, model),
@@ -153,6 +181,22 @@ def sweep(
                         )
                     except cudagraph.GraphUnavailable:
                         ms_graph = None
+
+                # ONNX Runtime is the deployment path most teams actually ship,
+                # so it is timed on the same input as the other two columns.
+                # float32 only: an fp16 row would silently run as fp32 on the
+                # CPU provider and look cheap for the wrong reason.
+                ms_onnx = None
+                onnx_provider = None
+                if onnx and name == "float32":
+                    try:
+                        value, onnx_provider = onnx_export.latency(
+                            scene, model, y, device=device, iters=iters
+                        )
+                        ms_onnx = round(value, 3)
+                    except onnx_export.OnnxUnavailable as exc:
+                        print(f"onnx skipped: {exc}", file=sys.stderr)
+
                 rows.append(
                     {
                         "device": device,
@@ -161,14 +205,27 @@ def sweep(
                         "eval_batch": eval_batch,
                         "n_fft": scene.n_fft,
                         "snr_db": snr,
+                        "backend": backend,
+                        "cdl": cdl.upper() if backend == "sionna" else None,
                         "ms_step": round(ms, 3),
                         "ms_graph": ms_graph,
+                        "ms_onnx": ms_onnx,
+                        "onnx_provider": onnx_provider,
                         "peak_mb": peak,
                         "fit_s": fit_s,
                         **{k: round(v, 6) for k, v in metrics.items()},
                     }
                 )
     return rows
+
+
+def _version(module: str) -> str | None:
+    from importlib import metadata
+
+    try:
+        return metadata.version(module)
+    except metadata.PackageNotFoundError:
+        return None
 
 
 def write(rows: list[dict], out_dir: Path) -> Path:
@@ -179,6 +236,8 @@ def write(rows: list[dict], out_dir: Path) -> Path:
         "python": sys.version.split()[0],
         "torch": torch.__version__,
         "cuda": torch.version.cuda,
+        "sionna": _version("sionna"),
+        "onnxruntime": _version("onnxruntime-gpu") or _version("onnxruntime"),
         "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
         "rows": rows,
     }

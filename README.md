@@ -30,6 +30,8 @@ python -m venv .venv
 
 pip install torch --index-url https://download.pytorch.org/whl/cu128   # or /cpu
 pip install -e ".[dev]"
+pip install -e ".[sionna]"    # optional: 3GPP CDL channels via NVIDIA Sionna
+pip install -e ".[onnx]"      # optional: ONNX Runtime latency column
 
 edge6g doctor
 ```
@@ -50,15 +52,16 @@ Three commands, three questions:
 edge6g doctor                                # what hardware am I actually on?
 edge6g fit --device cuda --budget-mb 6144    # largest batch that fits, and headroom
 edge6g bench --device cpu,cuda --dtype float32,float16 \
-             --snr 0,10,20 --steps 500 --graph
+             --snr 0,10,20 --steps 500 --graph --onnx
+edge6g bench --device cuda --backend sionna --cdl C   # 3GPP CDL-C, needs .[sionna]
 ```
 
 `bench` writes `results/results.json` and `results/nmse.png`, then prints:
 
 ```
-device  dtype      snr  ms/step  ms/graph  peak MB      ls    mmse  neural
---------------------------------------------------------------------------
-cuda    float16     10    4.221     0.219      4.1  0.2080  0.1996  0.1931
+device  dtype      snr  ms/step  ms/graph  ms/onnx  peak MB      ls    mmse  neural
+---------------------------------------------------------------------------------
+cuda    float16     10    1.06     0.32       -       4.1  0.2080  0.1996  0.1931
 ```
 
 Every row is reproducible from `--seed`; rerun the same command and diff the
@@ -75,52 +78,111 @@ JSON.
 - **Nobody tells you the batch size.** You find out by crashing. `edge6g fit`
   probes the real ceiling on your card, per dtype, per scene.
 - **On consumer hardware the bottleneck is often the driver, not the math.**
-  Windows charges ~95 µs per kernel launch; a twenty-op estimator can be
-  launch-bound and nobody notices because nobody measures it. `--graph` does.
+  Per-kernel launch overhead costs tens of microseconds per launch on Windows;
+  a twenty-op estimator can be launch-bound and nobody notices because nobody
+  measures it. `--graph` does, and `ms/onnx` shows the deployed alternative.
 
 ---
 
 ## Measured results
 
 RTX 3050 Laptop (6 GB, sm_86) and Intel i5-14450HX. Scene: 2×2 MIMO-OFDM,
-64 subcarriers, 8 symbols, pilots every 4th subcarrier, batch 8, 500 training
-steps, median of 5 timed repeats. Regenerate with `python scripts/measure.py`.
+64 subcarriers, 8 symbols, pilots every 4th subcarrier, batch 8, eval batch 64,
+500 training steps, median of 5 timed repeats of 50 calls, **idle machine**.
+Regenerate with `python scripts/measure.py --steps 500 --iters 50 --onnx --sionna`.
+Absolute numbers are a property of this machine, not a constant; the shape of the
+table is the claim. (An earlier version of this table measured a 4.2 ms eager
+/ 0.22 ms graph gap on a GPU that had just finished a long run; re-measured on
+an idle card, eager is ~0.85 ms and graph ~0.35 ms.)
 
-| device | dtype | SNR | eager ms | graph ms | peak MB | LS | MMSE | neural |
-|---|---|---|---|---|---|---|---|---|
-| CPU | fp32 | 0 dB | 16.97 | – | – | 0.8461 | 0.5233 | **0.4466** |
-| CPU | fp32 | 10 dB | 16.38 | – | – | 0.2108 | 0.2025 | **0.1957** |
-| CPU | fp32 | 20 dB | 17.39 | – | – | 0.1475 | 0.1471 | **0.1450** |
-| 3050 | fp32 | 0 dB | 4.12 | 0.364 | 8.2 | 0.8419 | 0.5179 | **0.4406** |
-| 3050 | fp32 | 10 dB | 4.23 | 0.383 | 8.2 | 0.2080 | 0.1996 | **0.1931** |
-| 3050 | fp32 | 20 dB | 4.29 | 0.358 | 8.2 | 0.1448 | 0.1444 | **0.1425** |
-| 3050 | fp16 | 0 dB | 4.45 | **0.220** | 4.1 | 0.8422 | 0.5180 | **0.4408** |
-| 3050 | fp16 | 10 dB | 4.22 | **0.219** | 4.1 | 0.2080 | 0.1996 | **0.1931** |
-| 3050 | fp16 | 20 dB | 4.27 | **0.223** | 4.1 | 0.1448 | 0.1444 | **0.1424** |
+| device | dtype | SNR | eager ms | graph ms | **onnx ms** | peak MB | LS | MMSE | neural |
+|---|---|---|---|---|---|---|---|---|---|
+| CPU | fp32 | 0 dB | 3.13 | – | 7.71 | – | 0.8461 | 0.5233 | **0.4463** |
+| CPU | fp32 | 10 dB | 3.19 | – | 7.43 | – | 0.2108 | 0.2025 | **0.1958** |
+| CPU | fp32 | 20 dB | 3.72 | – | 8.11 | – | 0.1475 | 0.1471 | **0.1450** |
+| 3050 | fp32 | 0 dB | 0.82 | 0.350 | 0.679 | 8.1 | 0.8419 | 0.5179 | **0.4406** |
+| 3050 | fp32 | 10 dB | 0.87 | 0.346 | 0.865 | 8.1 | 0.2080 | 0.1996 | **0.1931** |
+| 3050 | fp32 | 20 dB | 0.86 | 0.346 | 0.694 | 8.1 | 0.1448 | 0.1444 | **0.1425** |
+| 3050 | fp16 | 0 dB | 0.89 | 0.242 | – | 4.1 | 0.8422 | 0.5180 | **0.4415** |
+| 3050 | fp16 | 10 dB | 1.06 | 0.320 | – | 4.1 | 0.2080 | 0.1996 | **0.1931** |
+| 3050 | fp16 | 20 dB | 1.01 | 0.287 | – | 4.1 | 0.1448 | 0.1444 | **0.1425** |
+
+`onnx ms` is ONNX Runtime on `CUDAExecutionProvider` for GPU rows (float32 only;
+the timed region includes a host→device copy, which is what a deployment pays)
+and `CPUExecutionProvider` for CPU rows. Empty fp16 cells are not zero: ONNX is
+exported in fp32 and an fp16 row would silently be fp32.
 
 Three things fall out of this table, and only the first is the usual story:
 
-1. **fp16 halves peak memory (8.2 → 4.1 MB) with no measurable NMSE change.**
+1. **fp16 halves peak memory (8.1 → 4.1 MB) with no measurable NMSE change.**
    At 10 dB the fp32 and fp16 neural estimates agree to four decimals.
-2. **CUDA graphs cut latency 11× (fp32) and 19× (fp16)** — 4.23 ms → 0.22 ms.
-   The estimator is 20-odd small kernels; on Windows each launch costs ~95 µs,
-   so eager execution is almost entirely launch overhead. This is the single
-   most useful number in the table and it is invisible in any FLOP-based
-   analysis.
-3. **The neural gain shrinks with SNR** — 48% lower NMSE at 0 dB, 7% at 10 dB,
-   1.6% at 20 dB. That is the expected shape: at high SNR there is little left
+2. **CUDA graphs cut latency ~2.5× (fp32) and ~3× (fp16)** — 0.87 → 0.35 ms and
+   1.06 → 0.32 ms. The estimator is 20-odd small kernels, so eager execution is
+   mostly launch overhead, and the total is far below any FLOP-based estimate.
+   We measured ~11× and ~19× on a GPU that had just finished a long run and
+   could not reproduce it on an idle card; the honest number on this hardware is
+   ~2.5–3×. Re-measure on your own machine before quoting a ratio.
+3. **The neural gain shrinks with SNR** — ~55% lower NMSE at 0 dB, ~3% at 10 dB,
+   ~1% at 20 dB. That is the expected shape: at high SNR there is little left
    to denoise. A tool that reported only 0 dB would be flattering itself.
 
 Batch capacity at the 8192 probe cap: fp32 peaks at 800 MB, fp16 at 400 MB —
 87% and 93.5% of a 6 GB card left free at this scene size. `fit` reports where
 the real ceiling is on your card for your scene.
 
+### 3GPP CDL channels (optional, NVIDIA Sionna)
+
+The default channel is a deliberately compact synthetic model. Real propagation
+structure is one flag away, using [NVIDIA Sionna](https://github.com/NVlabs/sionna):
+
+```bash
+pip install -e ".[sionna]"
+edge6g bench --device cuda --backend sionna --cdl C --snr 0,10,20
+```
+
+`src/edge6g/channel_sionna.py` wraps `sionna.phy.channel.tr38901.CDL`
+(CDL-A/B/C/D/E) + `GenerateOFDMChannel` and returns exactly the same
+`(B, tx, rx, sym, sc, 2)` tensor as `phy.channel`, normalised to unit average
+power. Nothing downstream changes: same LS/MMSE/neural estimators, same timing,
+same memory accounting. Sionna is an optional dependency; a missing install is a
+clear error, never a silent fallback. Generation uses `sionna.phy.config.seed`,
+reseeded per draw from the harness generator, and stays **outside** `ms/step`.
+
+On this scene CDL is *cleaner* than the synthetic AR model — CDL has no
+per-subcarrier independent noise, so interpolation has less to recover. Same
+500-step run, CUDA fp32/fp16, median of 5×50:
+
+**3GPP CDL-A** (`--backend sionna --cdl A`), RTX 3050, 500 training steps:
+
+| device | dtype | SNR | eager ms | graph ms | peak MB | LS | MMSE | neural |
+|---|---|---|---|---|---|---|---|---|
+| 3050 | fp32 | 0 dB | 0.90 | 0.346 | 8.1 | 0.7021 | 0.4268 | **0.2070** |
+| 3050 | fp32 | 10 dB | 0.83 | 0.347 | 8.1 | 0.0702 | 0.0664 | **0.0273** |
+| 3050 | fp32 | 20 dB | 0.83 | 0.349 | 8.1 | 0.0070 | 0.0070 | **0.0033** |
+| 3050 | fp16 | 10 dB | 1.08 | 0.196 | 4.1 | 0.0702 | 0.0664 | **0.0277** |
+
+**3GPP CDL-C** (`--backend sionna --cdl C`), RTX 3050, 500 training steps:
+
+| device | dtype | SNR | eager ms | graph ms | peak MB | LS | MMSE | neural |
+|---|---|---|---|---|---|---|---|---|
+| 3050 | fp32 | 0 dB | 0.87 | 0.346 | 8.1 | 0.7020 | 0.4215 | **0.2010** |
+| 3050 | fp32 | 10 dB | 0.81 | 0.346 | 8.1 | 0.0702 | 0.0659 | **0.0276** |
+| 3050 | fp32 | 20 dB | 0.89 | 0.351 | 8.1 | 0.0070 | 0.0070 | **0.0032** |
+| 3050 | fp16 | 10 dB | 1.01 | 0.196 | 4.1 | 0.0702 | 0.0659 | **0.0273** |
+
+**CDL numbers are not comparable to the AR numbers above.** The two backends
+have different frequency selectivity, so absolute NMSE differs. Compare
+estimators *within* a backend and compare a row against itself. Absolute
+latency and memory are comparable because the tensor shape and every measured
+stage are identical. Full tables: `results/cdl.json`, and `scripts/measure.py`
+emits `<!-- cdl-a -->` / `<!-- cdl-c -->` blocks.
+
 ![NMSE vs SNR](docs/nmse.png)
 
 ### Reproduce it
 
 ```bash
-python scripts/measure.py --steps 500 --iters 50
+python scripts/measure.py --steps 500 --iters 50 --onnx --sionna
 ```
 
 This rewrites `results/results.json`, `results/nmse.png`, and the two tables
@@ -137,6 +199,8 @@ If your GPU is not there, that is a one-command contribution.
 | module | responsibility |
 |---|---|
 | `phy.py` | Scene, AR Rayleigh channel, pilot observation with calibrated AWGN, LS / MMSE / CNN estimators, float64 NMSE |
+| `channel_sionna.py` | Optional 3GPP CDL backend (NVIDIA Sionna), same tensor contract as `phy.channel` |
+| `onnx_export.py` | Optional ONNX export + ONNX Runtime timing (`--onnx`) |
 | `fit.py` | Exponential-then-bisect probe for the largest batch that fits a VRAM budget |
 | `graph.py` | CUDA-graph capture and replay latency |
 | `bench.py` | Device × dtype × SNR sweep, timing harness, JSON writer, chart |
@@ -154,9 +218,10 @@ estimators.
 
 `phy.py` is a compact MIMO-OFDM link in ~210 lines of PyTorch:
 
-- A frequency-selective Rayleigh channel generated by a first-order AR process
-  across subcarriers, so interpolation is a real problem rather than a scalar
-  scaling.
+- **Default channel:** a frequency-selective Rayleigh channel generated by a
+  first-order AR process across subcarriers, so interpolation is a real problem
+  rather than a scalar scaling. **3GPP CDL** (CDL-A…E) is available via
+  `--backend sionna`, unchanged everywhere else.
 - Pilot observations at every `pilot_freq`-th subcarrier with AWGN calibrated to
   the requested Es/N0 (complex noise, so `σ² = 1/(2·snr)`).
 - Three estimators: pilot least-squares with linear interpolation (LS), the
@@ -173,22 +238,32 @@ so the only difference between fp32 and fp16 rows is inference precision.
 
 ## Honest limitations
 
-- The channel is synthetic (AR Rayleigh), not 3GPP CDL/TDL and not ray-traced.
-  Numbers are internally consistent, not comparable to published Sionna
-  results. A Sionna-backed adapter is the top roadmap item for exactly this
-  reason.
+- The default channel is synthetic (AR Rayleigh). `--backend sionna` switches to
+  3GPP CDL, but neither is ray-traced, and **CDL numbers are not comparable to
+  AR numbers** — different channel statistics, so absolute NMSE differs.
+  Numbers are internally consistent per backend, not comparable to published
+  results from a full 3GPP link-level simulator with a full receiver.
 - Timings are wall-clock on a shared laptop. CPU latency on this hybrid
   P-core/E-core CPU fluctuates several-fold with host load; treat CPU latency
   as indicative and GPU latency as the result.
+- **GPU latency is sensitive to clock state.** A card that has just finished a
+  long run can measure a small convolution several times slower than the same
+  call minutes later. Re-run on an idle machine before believing a ratio; we
+  have a concrete example in the methodology.
 - `ms_step` measures the **estimator path** (LS interpolation plus the model),
-  not channel generation or training.
+  not channel generation or training. `ms_onnx` adds ONNX Runtime `session.run`
+  but still excludes export and session creation.
+- `ms_onnx` is float32 only. On this machine ONNX Runtime on CPU is **slower**
+  than eager PyTorch; the column exists for GPU/deployment comparison, and the
+  `onnx_provider` field in `results.json` records what actually ran.
 - `fit` stops at an 8192-batch probe cap by default. At 64 subcarriers this
   scene never reaches the cap, so the reported headroom means "not memory
   bound here", not "cannot exceed 8192".
 - fp16 on CPU is skipped rather than emulated — `conv1d` has no CPU fp16
-  kernel, and a silent fallback would make the comparison a lie.
-- No ONNX or TensorRT export yet; that is v0.2 and tracked in
-  [#1](https://github.com/abinivesh-m/edge6g/issues/1).
+  kernel, and a silent fallback would make the comparison a lie. The same rule
+  applies to fp16 ONNX export.
+- No TensorRT export yet; ONNX is the portable path, TensorRT would be a third
+  provider. Tracked in issues.
 
 ---
 
@@ -197,8 +272,8 @@ so the only difference between fp32 and fp16 rows is inference precision.
 - [x] `doctor`, `fit`, `bench` with JSON + chart output
 - [x] CUDA-graph replay timing alongside eager
 - [x] CI on CPU, Docker image, seed-reproducible results
-- [ ] ONNX export + ONNX Runtime latency column — [#1](https://github.com/abinivesh-m/edge6g/issues/1)
-- [ ] Sionna 3GPP CDL channel adapter (`--backend sionna`) — [#2](https://github.com/abinivesh-m/edge6g/issues/2)
+- [x] ONNX export + ONNX Runtime latency column (`--onnx`) — [#1](https://github.com/abinivesh-m/edge6g/issues/1)
+- [x] Sionna 3GPP CDL channel adapter (`--backend sionna`, CDL-A…E) — [#2](https://github.com/abinivesh-m/edge6g/issues/2)
 - [ ] NVTX ranges + `torch.profiler` summary (`--profile`) — [#3](https://github.com/abinivesh-m/edge6g/issues/3)
 - [ ] 2×4 and 4×4 antenna configurations — [#4](https://github.com/abinivesh-m/edge6g/issues/4)
 - [ ] Budget-aware batch recommendation from a measured memory-per-sample slope — [#5](https://github.com/abinivesh-m/edge6g/issues/5)

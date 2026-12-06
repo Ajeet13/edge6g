@@ -99,7 +99,7 @@ def ls(scene: Scene, y: torch.Tensor) -> torch.Tensor:
 
     n_p = y.shape[-2]
     idx = scene.pilots(y.device)
-    if idx.numel() != n_p:
+    if not torch.jit.is_tracing() and idx.numel() != n_p:
         raise ValueError(f"expected {idx.numel()} pilots, got {n_p}")
 
     t_idx = torch.arange(scene.n_fft, device=y.device)
@@ -154,6 +154,7 @@ def fit(
     lr: float = 2e-3,
     seed: int = 0,
     width: int = 32,
+    channel_fn=None,
 ) -> NeuralDenoiser:
     """Train the denoiser in fp32, then cast it to the requested inference dtype.
 
@@ -167,8 +168,9 @@ def fit(
     gen.manual_seed(seed)
     model = NeuralDenoiser(width).to(device=device, dtype=torch.float32)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
+    source = channel_fn or channel
     for _ in range(steps):
-        h = channel(scene, batch, generator=gen, device=device, dtype=torch.float32)
+        h = source(scene, batch, generator=gen, device=device, dtype=torch.float32)
         y = observe(scene, h, snr_db, generator=gen)
         pred = model(as_conv(ls(scene, y)))
         loss = F.mse_loss(pred, as_conv(h))
@@ -197,10 +199,11 @@ def evaluate(
     dtype: torch.dtype = torch.float32,
     model: NeuralDenoiser | None = None,
     seed: int = 0,
+    channel_fn=None,
 ) -> dict[str, float]:
     gen = torch.Generator(device=device)
     gen.manual_seed(seed)
-    h = channel(scene, batch, generator=gen, device=device, dtype=dtype)
+    h = (channel_fn or channel)(scene, batch, generator=gen, device=device, dtype=dtype)
     y = observe(scene, h, snr_db, generator=gen)
     h_ls = ls(scene, y)
     out = {

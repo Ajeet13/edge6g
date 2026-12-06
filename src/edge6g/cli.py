@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, bench, doctor, fit, phy
+from . import __version__, bench, channel_sionna, doctor, fit, phy
 
 
 def _csv(text: str, cast):
@@ -36,14 +36,20 @@ def cmd_bench(args: argparse.Namespace) -> int:
         seed=args.seed,
         iters=args.iters,
         graph=args.graph,
+        backend=args.backend,
+        cdl=args.cdl,
+        onnx=args.onnx,
     )
     out = Path(args.out)
     path = bench.write(rows, out)
     chart = bench.plot(rows, out)
 
+    if args.backend == "sionna":
+        print(f"backend     sionna · 3GPP CDL-{args.cdl.upper()} · carrier 3.5 GHz")
+
     header = (
         f"{'device':<8}{'dtype':<9}{'snr':>5}{'ms/step':>10}{'ms/graph':>10}"
-        f"{'peak MB':>10}{'ls':>10}{'mmse':>10}{'neural':>10}"
+        f"{'ms/onnx':>10}{'peak MB':>10}{'ls':>10}{'mmse':>10}{'neural':>10}"
     )
     print(header)
     print("-" * len(header))
@@ -51,10 +57,14 @@ def cmd_bench(args: argparse.Namespace) -> int:
         print(
             f"{row['device']:<8}{row['dtype']:<9}{row['snr_db']:>5.0f}"
             f"{row['ms_step']:>10.2f}{str(row.get('ms_graph') or '-'):>10}"
+            f"{str(row.get('ms_onnx') or '-'):>10}"
             f"{str(row['peak_mb'] or '-'):>10}"
             f"{row['ls']:>10.4f}{row['mmse']:>10.4f}"
             f"{(row.get('neural') or float('nan')):>10.4f}"
         )
+    providers = {r["onnx_provider"] for r in rows if r.get("onnx_provider")}
+    if providers:
+        print(f"\nonnx provider  {', '.join(sorted(providers))}")
     print(f"\nresults  {path}")
     if chart:
         print(f"chart    {chart}")
@@ -120,6 +130,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--graph", action="store_true", help="also time CUDA-graph replay (GPU only)"
     )
     p_bench.add_argument("--seed", type=int, default=0)
+    p_bench.add_argument(
+        "--backend",
+        default="ar",
+        choices=("ar", "sionna"),
+        help="channel model: dependency-free AR Rayleigh, or 3GPP CDL via Sionna",
+    )
+    p_bench.add_argument(
+        "--cdl",
+        default="A",
+        choices=("A", "B", "C", "D", "E"),
+        help="3GPP CDL profile (only with --backend sionna)",
+    )
+    p_bench.add_argument(
+        "--onnx",
+        action="store_true",
+        help="also time the estimator through ONNX Runtime (float32 only)",
+    )
     p_bench.add_argument("--out", default="results")
     p_bench.set_defaults(func=cmd_bench)
     p_fit = sub.add_parser("fit", help="probe the largest batch that fits in memory")
@@ -141,7 +168,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except channel_sionna.SionnaUnavailable as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
